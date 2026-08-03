@@ -114,26 +114,14 @@ return {
     version = '*',
     lazy = false,
     opts = {
-      suppressed_dirs = { '/', '~/', '~/.config', '~/Agra', '~/Code', '~/Downloads' },
+      suppressed_dirs = { '/', '~/', '~/Agra', '~/Code', '~/Downloads' },
     },
   },
   {
-    'sindrets/diffview.nvim',
-    event = 'VimEnter',
-    version = '*',
-    dependencies = { 'nvim-tree/nvim-web-devicons' },
-    opts = {
-      enhanced_diff_hl = true,
-      view = {
-        merge_tool = {
-          layout = 'diff3_mixed',
-          disable_diagnostics = true,
-          winbar_info = true,
-        },
-      },
-    },
+    'esmuellert/codediff.nvim',
+    cmd = 'CodeDiff',
     keys = {
-      { '<leader>gf', '<cmd>DiffviewFileHistory %<cr>', desc = 'git [f]ile history' },
+      { '<leader>gf', '<cmd>CodeDiff history %<cr>', desc = 'git [f]ile history' },
     },
   },
   {

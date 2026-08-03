@@ -50,6 +50,10 @@ vim.o.timeoutlen = 300
 -- Configure how new splits should be opened
 vim.o.splitright = true
 vim.o.splitbelow = true
+vim.o.splitkeep = 'screen'
+
+-- Let treesitter win over LSP semantic tokens, which are coarser for some servers
+vim.hl.priorities.semantic_tokens = 95
 
 -- Sets how neovim will display certain whitespace characters in the editor.
 vim.o.list = true
@@ -95,6 +99,19 @@ vim.keymap.set('n', 'k', "v:count == 0 ? 'gk' : 'k'", { noremap = true, expr = t
 -- Windows and tabs
 vim.keymap.set('n', '<leader>w', '<cmd>q', { desc = 'Delete [w]indow' })
 vim.keymap.set('n', '<leader>|', '<cmd>vs<CR><leader>e', { desc = 'Split vertically' })
+
+-- Yank full/relative/path of current buffer
+vim.keymap.set('n', '<leader>yp', function()
+  vim.fn.setreg('+', vim.fn.expand '%:p')
+end, { desc = 'Yank full file [p]ath' })
+
+vim.keymap.set('n', '<leader>yr', function()
+  vim.fn.setreg('+', vim.fn.expand '%')
+end, { desc = 'Yank [r]elative file path' })
+
+vim.keymap.set('n', '<leader>yf', function()
+  vim.fn.setreg('+', vim.fn.expand '%:t')
+end, { desc = 'Yank [f]ilename' })
 
 -- Exit terminal mode in the builtin terminal with a shortcut that is a bit easier
 -- for people to discover. Otherwise, you normally need to press <C-\><C-n>, which
@@ -203,99 +220,86 @@ require('lazy').setup({
   },
 
   { -- Fuzzy Finder (files, lsp, etc)
-    'nvim-telescope/telescope.nvim',
+    'ibhagwan/fzf-lua',
     event = 'VimEnter',
     dependencies = {
-      'nvim-lua/plenary.nvim',
-      { -- If encountering errors, see telescope-fzf-native README for installation instructions
-        'nvim-telescope/telescope-fzf-native.nvim',
-
-        -- `build` is used to run some command when the plugin is installed/updated.
-        -- This is only run then, not every time Neovim starts up.
-        build = 'make',
-
-        -- `cond` is a condition used to determine whether this plugin should be
-        -- installed and loaded.
-        cond = function()
-          return vim.fn.executable 'make' == 1
-        end,
-      },
-      { 'nvim-telescope/telescope-ui-select.nvim' },
-
       -- Useful for getting pretty icons, but requires a Nerd Font.
       { 'nvim-tree/nvim-web-devicons', enabled = vim.g.have_nerd_font },
     },
     config = function()
-      -- The easiest way to use Telescope, is to start by doing something like:
-      --  :Telescope help_tags
-      --
-      -- After running this command, a window will open up and you're able to
-      -- type in the prompt window. You'll see a list of `help_tags` options and
-      -- a corresponding preview of the help.
-      --
-      -- Two important keymaps to use while in Telescope are:
-      --  - Insert mode: <c-/>
-      --  - Normal mode: ?
-      --
-      -- [[ Configure Telescope ]]
-      -- See `:help telescope` and `:help telescope.setup()`
-      require('telescope').setup {
-        -- You can put your default mappings / updates / etc. in here
-        --  All the info you're looking for is in `:help telescope.setup()`
-        --
-        -- defaults = {
-        --   mappings = {
-        --     i = { ['<c-enter>'] = 'to_fuzzy_refine' },
-        --   },
-        -- },
-        -- pickers = {}
-        extensions = {
-          ['ui-select'] = {
-            require('telescope.themes').get_dropdown(),
-          },
+      local fzf = require 'fzf-lua'
+      fzf.setup {
+        winopts = {
+          split = function()
+            vim.cmd(('botright %dnew +set\\ nobl'):format(math.ceil(vim.o.lines / 3)))
+          end,
+        },
+        files = {
+          fd_opts = [[--color=never --type f --type l --exclude .git --exclude node_modules --exclude .venv]],
+        },
+        grep = {
+          rg_opts = [[--column --line-number --no-heading --color=always --smart-case --max-columns=4096 ]] .. [[-g "!.git" -g "!node_modules" -g "!.venv" -e]],
+        },
+        lsp = {
+          -- Always show the picker, even for a single result, so definitions
+          -- can be read in the preview without opening (and keeping) a buffer.
+          jump1 = false,
+        },
+        keymap = {
+          builtin = { ['<C-l>'] = 'focus-preview' },
         },
       }
 
-      -- Enable Telescope extensions if they are installed
-      pcall(require('telescope').load_extension, 'fzf')
-      pcall(require('telescope').load_extension, 'ui-select')
+      fzf.register_ui_select()
 
-      -- See `:help telescope.builtin`
-      local builtin = require 'telescope.builtin'
-      vim.keymap.set('n', '<leader>sc', builtin.commands, { desc = 'search [c]ommands' })
-      vim.keymap.set('n', '<leader>sC', builtin.command_history, { desc = 'search [C]ommand history' })
-      vim.keymap.set('n', '<leader>sh', builtin.help_tags, { desc = 'search [h]elp' })
-      vim.keymap.set('n', '<leader>sk', builtin.keymaps, { desc = 'search [k]eymaps' })
-      vim.keymap.set('n', '<leader>e', builtin.find_files, { desc = '[e]xplore files' })
-      vim.keymap.set('n', '<leader>ss', builtin.builtin, { desc = 'search [s]elect Telescope' })
-      vim.keymap.set('n', '<leader>sw', builtin.grep_string, { desc = 'search current [w]ord' })
-      vim.keymap.set('n', '<leader>f', builtin.live_grep, { desc = 'search in [f]iles' })
-      vim.keymap.set('n', '<leader>sd', builtin.diagnostics, { desc = 'search [d]iagnostics' })
-      vim.keymap.set('n', '<leader>sr', builtin.resume, { desc = 'search [r]esume' })
-      vim.keymap.set('n', '<leader>s.', builtin.oldfiles, { desc = 'search recent files ("." for repeat)' })
-      vim.keymap.set('n', '<leader><leader>', builtin.buffers, { desc = 'find existing buffers' })
+      vim.api.nvim_create_autocmd('WinEnter', {
+        group = vim.api.nvim_create_augroup('fzf-lua-preview-focus', { clear = true }),
+        callback = function()
+          local win = require('fzf-lua.win').__SELF()
+          if not win or vim.api.nvim_get_current_win() ~= win.preview_winid then
+            return
+          end
+          vim.keymap.set('n', '<C-h>', function()
+            if vim.api.nvim_win_is_valid(win.fzf_winid) then
+              vim.api.nvim_set_current_win(win.fzf_winid)
+              vim.cmd 'startinsert'
+            end
+          end, { buffer = 0, nowait = true })
+          vim.keymap.set('n', '<Esc>', function()
+            local chan = vim.bo[win.fzf_bufnr].channel
+            if chan and chan > 0 then
+              vim.api.nvim_chan_send(chan, '\27')
+            end
+          end, { buffer = 0, nowait = true })
+        end,
+      })
 
-      -- Slightly advanced example of overriding default behavior and theme
+      vim.keymap.set('n', '<leader>sc', fzf.commands, { desc = 'search [c]ommands' })
+      vim.keymap.set('n', '<leader>sC', fzf.command_history, { desc = 'search [C]ommand history' })
+      vim.keymap.set('n', '<leader>sh', fzf.helptags, { desc = 'search [h]elp' })
+      vim.keymap.set('n', '<leader>sk', fzf.keymaps, { desc = 'search [k]eymaps' })
+      vim.keymap.set('n', '<leader>e', fzf.files, { desc = '[e]xplore files' })
+      vim.keymap.set('n', '<leader>ss', fzf.builtin, { desc = 'search [s]elect FzfLua' })
+      vim.keymap.set('n', '<leader>sw', fzf.grep_cword, { desc = 'search current [w]ord' })
+      vim.keymap.set('n', '<leader>f', fzf.live_grep, { desc = 'search in [f]iles' })
+      vim.keymap.set('n', '<leader>sd', fzf.diagnostics_workspace, { desc = 'search [d]iagnostics' })
+      vim.keymap.set('n', '<leader>sr', fzf.resume, { desc = 'search [r]esume' })
+      vim.keymap.set('n', '<leader>s.', fzf.oldfiles, { desc = 'search recent files ("." for repeat)' })
+      vim.keymap.set('n', '<leader><leader>', fzf.buffers, { desc = 'find existing buffers' })
+
+      -- Fuzzily search the current buffer, without a preview pane
       vim.keymap.set('n', '<leader>/', function()
-        -- You can pass additional configuration to Telescope to change the theme, layout, etc.
-        builtin.current_buffer_fuzzy_find(require('telescope.themes').get_dropdown {
-          winblend = 10,
-          previewer = false,
-        })
+        fzf.blines { winopts = { preview = { hidden = true } } }
       end, { desc = '[/] Fuzzily search in current buffer' })
 
-      -- It's also possible to pass additional configuration options.
-      --  See `:help telescope.builtin.live_grep()` for information about particular keys
+      -- Search across the lines of every open buffer
       vim.keymap.set('n', '<leader>s/', function()
-        builtin.live_grep {
-          grep_open_files = true,
-          prompt_title = 'Live Grep in Open Files',
-        }
+        fzf.lines { prompt = 'Open Buffer Lines> ' }
       end, { desc = '[S]earch [/] in Open Files' })
 
       -- Shortcut for searching your Neovim configuration files
       vim.keymap.set('n', '<leader>sn', function()
-        builtin.find_files { cwd = vim.fn.stdpath 'config' }
+        fzf.files { cwd = vim.fn.stdpath 'config' }
       end, { desc = '[S]earch [N]eovim files' })
     end,
   },
@@ -357,16 +361,29 @@ require('lazy').setup({
           map('<leader>ca', vim.lsp.buf.code_action, 'Code [A]ctions', { 'n', 'x' })
 
           -- Find references for the word under your cursor.
-          map('gr', require('telescope.builtin').lsp_references, '[G]oto [R]eferences')
+          map('gr', require('fzf-lua').lsp_references, '[G]oto [R]eferences')
 
           -- Jump to the implementation of the word under your cursor.
           --  Useful when your language has ways of declaring types without an actual implementation.
-          map('gi', require('telescope.builtin').lsp_implementations, '[G]oto [I]mplementation')
+          map('gi', require('fzf-lua').lsp_implementations, '[G]oto [I]mplementation')
 
           -- Jump to the definition of the word under your cursor.
           --  This is where a variable was first declared, or where a function is defined, etc.
           --  To jump back, press <C-t>.
-          map('gd', require('telescope.builtin').lsp_definitions, '[G]oto [D]efinition')
+          map('gd', function()
+            vim.lsp.buf.definition {
+              on_list = function(res)
+                local items = res.items
+                local cur = vim.fs.normalize(vim.api.nvim_buf_get_name(0))
+                if #items == 1 and vim.fs.normalize(items[1].filename) == cur then
+                  vim.cmd "normal! m'"
+                  vim.api.nvim_win_set_cursor(0, { items[1].lnum, items[1].col - 1 })
+                else
+                  require('fzf-lua').lsp_definitions()
+                end
+              end,
+            }
+          end, '[G]oto [D]efinition')
 
           -- WARN: This is not Goto Definition, this is Goto Declaration.
           --  For example, in C this would take you to the header.
@@ -374,16 +391,16 @@ require('lazy').setup({
 
           -- Fuzzy find all the symbols in your current document.
           --  Symbols are things like variables, functions, types, etc.
-          map('<leader>cD', require('telescope.builtin').lsp_document_symbols, 'Open [D]ocument Symbols')
+          map('<leader>cD', require('fzf-lua').lsp_document_symbols, 'Open [D]ocument Symbols')
 
           -- Fuzzy find all the symbols in your current workspace.
           --  Similar to document symbols, except searches over your entire project.
-          map('<leader>cW', require('telescope.builtin').lsp_dynamic_workspace_symbols, 'Open [W]orkspace Symbols')
+          map('<leader>cW', require('fzf-lua').lsp_live_workspace_symbols, 'Open [W]orkspace Symbols')
 
           -- Jump to the type of the word under your cursor.
           --  Useful when you're not sure what type a variable is and you want to see
           --  the definition of its *type*, not where it was *defined*.
-          map('grt', require('telescope.builtin').lsp_type_definitions, '[G]oto [T]ype Definition')
+          map('grt', require('fzf-lua').lsp_typedefs, '[G]oto [T]ype Definition')
 
           -- This function resolves a difference between neovim nightly (version 0.11) and stable (version 0.10)
           ---@param client vim.lsp.Client
@@ -468,6 +485,11 @@ require('lazy').setup({
         },
       }
 
+      vim.keymap.set('n', '<leader>tv', function()
+        local cfg = vim.diagnostic.config()
+        vim.diagnostic.config { virtual_text = not cfg.virtual_text }
+      end, { desc = 'Toggle diagnostic virtual text' })
+
       -- LSP servers and clients are able to communicate to each other what features they support.
       --  By default, Neovim doesn't support everything that is in the LSP specification.
       --  When you add blink.cmp, luasnip, etc. Neovim now has *more* capabilities.
@@ -504,7 +526,7 @@ require('lazy').setup({
         -- pyrefly = {
         --   cmd = { 'uvx pyrefly lsp' },
         -- },
-        basedpyright = {},
+        -- ty = {},
       }
 
       -- You can add other tools here that you want Mason to install
@@ -564,8 +586,8 @@ require('lazy').setup({
       end,
       formatters_by_ft = {
         lua = { 'stylua' },
-        python = { 'isort', 'black' },
-        typescript = { 'prettierd', 'prettier', stop_after_first = true },
+        python = { 'ruff_organize_imports', 'ruff_fix', 'ruff_format' },
+        typescript = { 'biome', 'prettierd', 'prettier', stop_after_first = true },
       },
     },
   },
@@ -644,6 +666,9 @@ require('lazy').setup({
         styles = {
           comments = { italic = true }, -- Enable italics in comments
         },
+        on_highlights = function(hl, c)
+          hl.FzfLuaPreviewNormal = { fg = c.fg, bg = c.bg }
+        end,
       }
 
       -- Load the colorscheme here.
@@ -657,7 +682,7 @@ require('lazy').setup({
   { 'folke/todo-comments.nvim', event = 'VimEnter', dependencies = { 'nvim-lua/plenary.nvim' }, opts = { signs = false } },
 
   { -- Collection of various small independent plugins/modules
-    'echasnovski/mini.nvim',
+    'nvim-mini/mini.nvim',
     config = function()
       -- Better Around/Inside textobjects
       require('mini.ai').setup { n_lines = 500 }
@@ -665,6 +690,8 @@ require('lazy').setup({
       require('mini.surround').setup()
       -- Delete buffer without messing up window layout
       require('mini.bufremove').setup()
+      -- Automatically insert matching brackets, quotes, etc.
+      require('mini.pairs').setup()
       vim.keymap.set('n', '<leader>d', MiniBufremove.delete, { desc = '[d]elete buffer' })
 
       -- Simple and easy statusline.
@@ -683,39 +710,69 @@ require('lazy').setup({
       end
 
       -- ... and there is more!
-      --  Check out: https://github.com/echasnovski/mini.nvim
+      --  Check out: https://github.com/nvim-mini/mini.nvim
     end,
   },
   { -- Highlight, edit, and navigate code
     'nvim-treesitter/nvim-treesitter',
+    branch = 'main',
     build = ':TSUpdate',
-    main = 'nvim-treesitter.configs', -- Sets main module to use for opts
     -- [[ Configure Treesitter ]] See `:help nvim-treesitter`
-    opts = {
-      ensure_installed = { 'bash', 'c', 'diff', 'html', 'kotlin', 'lua', 'luadoc', 'markdown', 'markdown_inline', 'php', 'python', 'query', 'vim', 'vimdoc' },
-      -- Autoinstall languages that are not installed
-      auto_install = true,
-      highlight = {
-        enable = true,
-        -- Some languages depend on vim's regex highlighting system (such as Ruby) for indent rules.
-        --  If you are experiencing weird indenting issues, add the language to
-        --  the list of additional_vim_regex_highlighting and disabled languages for indent.
-        additional_vim_regex_highlighting = { 'ruby' },
-      },
-      indent = { enable = true, disable = { 'ruby' } },
-    },
-    -- There are additional nvim-treesitter modules that you can use to interact
-    -- with nvim-treesitter. You should go explore a few and see what interests you:
-    --
-    --    - Incremental selection: Included, see `:help nvim-treesitter-incremental-selection-mod`
-    --    - Show your current context: https://github.com/nvim-treesitter/nvim-treesitter-context
-    --    - Treesitter + textobjects: https://github.com/nvim-treesitter/nvim-treesitter-textobjects
+    -- The `main` branch has no module system: parsers are installed via
+    -- `install()` and highlighting is started per buffer by Neovim itself.
+    config = function()
+      require('nvim-treesitter').install {
+        'bash',
+        'c',
+        'cpp',
+        'css',
+        'csv',
+        'diff',
+        'dockerfile',
+        'gitcommit',
+        'go',
+        'hcl',
+        'html',
+        'ini',
+        'java',
+        'javascript',
+        'jsdoc',
+        'json',
+        'kotlin',
+        'lua',
+        'luadoc',
+        'luap',
+        'make',
+        'markdown',
+        'markdown_inline',
+        'python',
+        'query',
+        'regex',
+        'rust',
+        'sql',
+        'terraform',
+        'toml',
+        'tsx',
+        'typescript',
+        'vim',
+        'vimdoc',
+        'xml',
+        'yaml',
+        'zsh',
+      }
+
+      vim.api.nvim_create_autocmd('FileType', {
+        group = vim.api.nvim_create_augroup('treesitter-highlight', { clear = true }),
+        callback = function(event)
+          pcall(vim.treesitter.start, event.buf)
+        end,
+      })
+    end,
   },
 
   require 'kickstart.plugins.debug',
   require 'kickstart.plugins.indent_line',
   require 'kickstart.plugins.lint',
-  require 'kickstart.plugins.autopairs',
   require 'kickstart.plugins.gitsigns', -- adds gitsigns recommend keymaps
 
   -- NOTE: The import below can automatically add your own plugins, configuration, etc from `lua/custom/plugins/*.lua`
