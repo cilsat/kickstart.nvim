@@ -92,6 +92,11 @@ vim.keymap.set('n', 'b', function()
   vim.fn.search('\\<\\|_', 'bW')
 end, { noremap = true })
 
+-- f/F search instead of char-jump: home-row `/`. Normal mode ONLY, so that
+-- operator-pending and visual `f` (df, ct) vf") keep the native char motion.
+vim.keymap.set('n', 'f', '/', { desc = 'Search forward' })
+vim.keymap.set('n', 'F', '?', { desc = 'Search backward' })
+
 -- j/k on wrapped lines
 vim.keymap.set('n', 'j', "v:count == 0 ? 'gj' : 'j'", { noremap = true, expr = true, silent = true })
 vim.keymap.set('n', 'k', "v:count == 0 ? 'gk' : 'k'", { noremap = true, expr = true, silent = true })
@@ -229,10 +234,20 @@ require('lazy').setup({
     config = function()
       local fzf = require 'fzf-lua'
       fzf.setup {
+        'ivy', -- bottom-docked, borderless; see fzf-lua/profiles/ivy.lua
         winopts = {
-          split = function()
-            vim.cmd(('botright %dnew +set\\ nobl'):format(math.ceil(vim.o.lines / 3)))
-          end,
+          -- ivy is full-height by default; dock it to a bottom strip instead.
+          height = 0.4,
+          -- ivy is a float, and floats get a dimming backdrop (default 60) that
+          -- darkens the buffers behind it. The old `split` layout never got one
+          -- (see fzf-lua/win.lua set_backdrop), so disable it to match.
+          backdrop = 80,
+          preview = {
+            -- ivy previews vertically (up:60%), which leaves very little room
+            -- for the list in a short strip. Put the preview on the right.
+            layout = 'horizontal',
+            horizontal = 'right:50%',
+          },
         },
         files = {
           fd_opts = [[--color=never --type f --type l --exclude .git --exclude node_modules --exclude .venv]],
@@ -320,6 +335,7 @@ require('lazy').setup({
   {
     -- Main LSP Configuration
     'neovim/nvim-lspconfig',
+    event = 'VeryLazy',
     dependencies = {
       -- Automatically install LSPs and related tools to stdpath for Neovim
       -- Mason must be loaded before its dependents so we need to set it up here.
@@ -490,12 +506,6 @@ require('lazy').setup({
         vim.diagnostic.config { virtual_text = not cfg.virtual_text }
       end, { desc = 'Toggle diagnostic virtual text' })
 
-      -- LSP servers and clients are able to communicate to each other what features they support.
-      --  By default, Neovim doesn't support everything that is in the LSP specification.
-      --  When you add blink.cmp, luasnip, etc. Neovim now has *more* capabilities.
-      --  So, we create new capabilities with blink.cmp, and then broadcast that to the servers.
-      local capabilities = require('blink.cmp').get_lsp_capabilities()
-
       -- Enable the following language servers
       local servers = {
         clangd = {},
@@ -537,19 +547,11 @@ require('lazy').setup({
       })
       require('mason-tool-installer').setup { ensure_installed = ensure_installed }
 
+      -- mason-lspconfig v2 enables every mason-installed server itself via
+      -- `automatic_enable` (default true); the `servers` table below only feeds
+      -- `ensure_installed`. Per-server settings would need `vim.lsp.config()`.
       require('mason-lspconfig').setup {
         ensure_installed = {}, -- explicitly set to an empty table (Kickstart populates installs via mason-tool-installer)
-        automatic_installation = false,
-        handlers = {
-          function(server_name)
-            local server = servers[server_name] or {}
-            -- This handles overriding only values explicitly passed
-            -- by the server configuration above. Useful when disabling
-            -- certain features of an LSP (for example, turning off formatting for ts_ls)
-            server.capabilities = vim.tbl_deep_extend('force', {}, capabilities, server.capabilities or {})
-            require('lspconfig')[server_name].setup(server)
-          end,
-        },
       }
     end,
   },
@@ -667,6 +669,12 @@ require('lazy').setup({
           comments = { italic = true }, -- Enable italics in comments
         },
         on_highlights = function(hl, c)
+          -- tokyonight paints fzf-lua with bg_float, which is bg_dark while
+          -- styles.floats = "dark" (its default), so the picker reads as a
+          -- separate colourscheme. Pin it to the normal background instead.
+          hl.FzfLuaNormal = { fg = c.fg, bg = c.bg }
+          hl.FzfLuaBorder = { fg = c.border_highlight, bg = c.bg }
+          hl.FzfLuaTitle = { fg = c.orange, bg = c.bg }
           hl.FzfLuaPreviewNormal = { fg = c.fg, bg = c.bg }
         end,
       }
@@ -683,6 +691,7 @@ require('lazy').setup({
 
   { -- Collection of various small independent plugins/modules
     'nvim-mini/mini.nvim',
+    event = 'VeryLazy',
     config = function()
       -- Better Around/Inside textobjects
       require('mini.ai').setup { n_lines = 500 }
@@ -692,6 +701,10 @@ require('lazy').setup({
       require('mini.bufremove').setup()
       -- Automatically insert matching brackets, quotes, etc.
       require('mini.pairs').setup()
+      -- Multi-line, repeatable t/T. f/F are left to the search maps above.
+      require('mini.jump').setup {
+        mappings = { forward = '', backward = '' },
+      }
       vim.keymap.set('n', '<leader>d', MiniBufremove.delete, { desc = '[d]elete buffer' })
 
       -- Simple and easy statusline.

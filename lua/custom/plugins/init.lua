@@ -12,7 +12,7 @@ return {
     dependencies = {
       'nvim-tree/nvim-web-devicons',
     },
-    lazy = false,
+    event = 'VeryLazy',
     opts = {
       options = {
         numbers = function(opts)
@@ -120,13 +120,20 @@ return {
   {
     'esmuellert/codediff.nvim',
     cmd = 'CodeDiff',
+    opts = {
+      explorer = {
+        line_stats = { enabled = true },
+      },
+    },
     keys = {
       { '<leader>gf', '<cmd>CodeDiff history %<cr>', desc = 'git [f]ile history' },
+      { '<leader>gd', '<cmd>CodeDiff main<cr>', desc = 'git [d]iff against main' },
     },
   },
   {
     'meanderingprogrammer/render-markdown.nvim',
     version = '*',
+    ft = { 'markdown' },
     opts = {
       completions = { blink = { enabled = true } },
     },
