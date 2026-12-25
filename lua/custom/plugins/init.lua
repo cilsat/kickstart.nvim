@@ -130,12 +130,4 @@ return {
       { '<leader>gd', '<cmd>CodeDiff main<cr>', desc = 'git [d]iff against main' },
     },
   },
-  {
-    'meanderingprogrammer/render-markdown.nvim',
-    version = '*',
-    ft = { 'markdown' },
-    opts = {
-      completions = { blink = { enabled = true } },
-    },
-  },
 }

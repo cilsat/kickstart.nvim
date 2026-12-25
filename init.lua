@@ -253,7 +253,9 @@ require('lazy').setup({
           fd_opts = [[--color=never --type f --type l --exclude .git --exclude node_modules --exclude .venv]],
         },
         grep = {
-          rg_opts = [[--column --line-number --no-heading --color=always --smart-case --max-columns=4096 ]] .. [[-g "!.git" -g "!node_modules" -g "!.venv" -e]],
+          -- --threads=6 matches the M-series performance-core count; rg's default
+          -- heuristic (timed like --threads=12) was ~3x slower on a 10k-file repo.
+          rg_opts = [[--column --line-number --no-heading --color=always --smart-case --max-columns=4096 --threads=6 ]] .. [[-g "!.git" -g "!node_modules" -g "!.venv" -e]],
         },
         lsp = {
           -- Always show the picker, even for a single result, so definitions
@@ -668,6 +670,43 @@ require('lazy').setup({
         styles = {
           comments = { italic = true }, -- Enable italics in comments
         },
+        -- Replace the blue-tinted surfaces with warm macOS greys, matching
+        -- the overrides in ghostty/config.
+        on_colors = function(c)
+          c.bg = '#292827'
+          -- Tints (inlay hints, diagnostics, diffs) are blended against the stock
+          -- background before on_colors runs, so redo them against this one.
+          local util = require 'tokyonight.util'
+          util.bg = c.bg
+          c.diff.add = util.blend_bg(c.green2, 0.25)
+          c.diff.delete = util.blend_bg(c.red1, 0.25)
+          c.diff.change = util.blend_bg(c.blue7, 0.15)
+          c.bg_dark = '#21201f'
+          c.bg_dark1 = '#1b1a19'
+          c.bg_float = c.bg_dark
+          c.bg_popup = c.bg_dark
+          c.bg_sidebar = c.bg_dark
+          c.bg_statusline = c.bg_dark
+          c.bg_highlight = '#353433'
+          c.fg_gutter = '#4f4e4d'
+          c.terminal_black = '#5f5d5b'
+          c.black = c.bg_dark
+          c.border = c.bg_dark
+          c.terminal.black = c.bg_dark
+          c.terminal.black_bright = c.terminal_black
+
+          -- Same for text: main, secondary, comments, then dimmer hints.
+          c.fg = '#dddddd'
+          c.fg_float = c.fg
+          c.fg_dark = '#a6a6a6'
+          c.fg_sidebar = c.fg_dark
+          c.comment = '#8a8886'
+          c.dark5 = c.comment
+          c.dark3 = '#6b6967'
+          c.git.ignore = c.dark3
+          c.terminal.white = c.fg_dark
+          c.terminal.white_bright = c.fg
+        end,
         on_highlights = function(hl, c)
           -- tokyonight paints fzf-lua with bg_float, which is bg_dark while
           -- styles.floats = "dark" (its default), so the picker reads as a
